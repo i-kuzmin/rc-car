@@ -74,17 +74,18 @@ public:
 
   void handle_control(JoysticMsg & msg)
   {
-    //... implement me
-  }
+    uint16_t speed = (abs(msg.vry) >= 512 ? 256 : abs(msg.vry) >> 1);
 
-private:
-  void set_direction(const Motor motor, const bool is_forward) {
-    digitalWrite(motor.m_forward_pin, is_forward ? HIGH : LOW);
-    digitalWrite(motor.m_backward_pin, is_forward ? LOW : HIGH);
-  }
-
-  void set_speed(const Motor motor, const uint8_t value) {
-    analogWrite(motor.m_speed_pin, value);
+    switch (msg.side) {
+    case 'L':
+      m_target.left_forward = msg.vry > 0;
+      m_target.left_speed = speed;
+      break;
+    case 'R':
+      m_target.right_forward = msg.vry > 0;
+      m_target.right_speed = speed;
+      break;
+    }
   }
 
 private:
