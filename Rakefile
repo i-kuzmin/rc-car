@@ -1,13 +1,21 @@
-PORT = '/dev/cu.usbmodem101'
+#PORT = '/dev/cu.wchusbserial2140'
+#PORT = '/dev/cu.wchusbserial21120'
+#PORT = '/dev/cu.usbmodem21401'
+PORT = '/dev/cu.wchusbserial2140'
+
+
 
 BUILD = '.build'
 THD = 'thd'
 
 ESP32C6_FQBN = 'esp32:esp32:esp32c6:CDCOnBoot=cdc'
 ESP32C3_FQBN = 'esp32:esp32:esp32c3:CDCOnBoot=cdc'
-ATTINY88_FQBN = 'at'
+ATMEGA8_FQBN = 'MiniCore:avr:8:clock=16MHz_external,bootloader=no_bootloader'
+ATTINY88_FQBN = 'mhetlive:avr:MHETtiny88'
+NANO_FQBN = 'arduino:avr:nano:cpu=atmega328old'
 
-def esp32 fqbn, sketch, depends: []
+
+def build fqbn, sketch, depends: [], upload: '', port: PORT
   binary = "#{BUILD}/#{sketch}/#{sketch}.ino.bin"
 
   file binary  => ["#{sketch}/#{sketch}.ino"] + depends do
@@ -16,19 +24,34 @@ def esp32 fqbn, sketch, depends: []
 
   task "#{sketch}:compile" => [binary]
 
+  task "#{sketch}:cat" do
+    sh "cat #{port}"
+  end
+
   task "#{sketch}" => [binary] do
-    sh "arduino-cli upload #{sketch} -p #{PORT} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
+    sh "arduino-cli upload #{sketch} -p #{port} --fqbn #{fqbn} #{upload} --build-path #{BUILD}/#{sketch}"
   end
 end
 
 def esp32c6 sketch, depends: []
-  esp32 ESP32C6_FQBN, sketch, depends: depends
+  build ESP32C6_FQBN, sketch, depends: depends
 end
 
-def esp32c3 sketch, depends: []
-  esp32 ESP32C3_FQBN, sketch, depends: depends
+def esp32c3 sketch, depends: [], port: PORT
+  build ESP32C3_FQBN, sketch, depends: depends, port: port
 end
 
+def atmega8 sketch, depends: []
+  build ATMEGA8_FQBN, sketch, depends: depends, upload: '--programmer arduinoasisp'
+end
+
+def attiny88 sketch, depends: []
+  build ATTINY88_FQBN, sketch, depends: depends
+end
+
+def nano *args
+  build NANO_FQBN, *args
+end
 
 task :list do
   sh "arduino-cli board list"
@@ -55,9 +78,16 @@ task :install, :name do |task, args|
     lib_install "Adafruit NeoPixel"
     lib_install "RadioHead"
     lib_install "INA226"
+    lib_install "DFRobotDFPlayerMini"
+    lib_install "EspSoftwareSerial"
+  when 'TinyRF'
+    install_TinyRF
   end
 end
 
+def install_TinyRF
+  sh 'arduino-cli lib install --git-url https://github.com/pouriap/TinyRF.git'
+end
 
 task :info, :name do |task, args|
   case args[:name]
@@ -65,7 +95,13 @@ task :info, :name do |task, args|
     sh "arduino-cli board details -b #{ESP32C6_FQBN}"
   when 'esp32c3'
     sh "arduino-cli board details -b #{ESP32C3_FQBN}"
+  when 'attiny88'
+    sh "arduino-cli board details -b #{ATTINY88_FQBN}"
   end
+end
+
+task :setup_arduino_cli do
+  sh "arduino-cli config set library.enable_unsafe_install true"
 end
 
 task :cat do
@@ -73,14 +109,19 @@ task :cat do
 end
 
 esp32c6 'blink'
-esp32c6 'RF_tx'
+esp32c3 'RF_tx', port:'/dev/cu.usbmodem21401'
 esp32c6 'volt'
 esp32c6 'oled' # -> "Adafruit SSD1306", "Adafruit NeoPixel"
 esp32c3 'uat'
 esp32c6 'ina226' # -> "INA226"
 
 esp32c3 'sensor'
+esp32c3 'df_mini'
 
-esp32c3 'rc-car'
+#atmega8 'rc-car'
+nano 'rc-car', port:'/dev/cu.wchusbserial21140'
+nano 'RF_rx'
+nano 'led'
 
-task :default => [:list]
+
+task :default => ['rc-car']
