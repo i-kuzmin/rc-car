@@ -1,207 +1,383 @@
-#include <RH_ASK.h>
-#include <SPI.h> // Not actually used but needed to compile
-#include <cstdint>
+#include "volt-meter.h"
 
-#define DEBUG 1
+//#include <RH_ASK.h>
+//#include <SPI.h> // Not actually used but needed to compile
+//#include <cstdint>
+//
+//NANO: PWM - D3, D5, D6, D9, D10, D11
+// D5/D6 - 980Hz
+// all the rest 590Hz
+//
+// Hardware iterrupt on D2 and D3
 
-constexpr uint16_t RH_SPEED = 2000;
-constexpr uint8_t Rx_PIN = 2;
-constexpr uint8_t Tx_PIN = 4;
+//#define DEBUG 1
 
-RH_ASK m_radio(RH_SPEED, Rx_PIN, Tx_PIN);
+// 0X3C or 0X3D
+// #define I2C_ADDRESS 0x3C
+//
+#include <TinyRF_RX.h>
+
+#define LED 0
+
+#define ENA 10
+#define IN1 11
+#define IN2 12
+
+#define IN3 7
+#define IN4 8
+#define ENB 9
+
+#define SERVO A0
+#define S_PWR A1
+
+#define RX 2
+#define CLOCK 3
+#define LATCH 4
+#define DATA  5
 
 
-struct JoysticMsg {
-  char   side;
-  int16_t vrx;
-  int16_t vry;
-  bool     sw;
-};
+VoltMeter<S_PWR> g_volt_meter;
 
-class Engine {
-  constexpr static struct Motor {
-    void init() const {
-      pinMode(m_forward_pin, OUTPUT);
-      pinMode(m_backward_pin, OUTPUT);
-      pinMode(m_speed_pin, OUTPUT);
-    }
+const char * pin_name(uint8_t pin)
+{
+  switch (pin) {
+	case IN1: return "IN1";
+	case IN2: return "IN2";
+	case IN3: return "IN3";
+	case IN4: return "IN4";
+	case ENA: return "INA";
+	case ENB: return "INB";
+  default: return "?";
+	}
+}
 
-    bool set_forward(const bool is_forward) const {
-      digitalWrite(m_forward_pin, is_forward ? HIGH : LOW);
-      digitalWrite(m_backward_pin, is_forward ? LOW : HIGH);
-      return is_forward;
-    }
 
-    uint8_t set_speed(const uint8_t value) const {
-      analogWrite(m_speed_pin, value);
-      return value;
-    };
-
-    uint8_t m_forward_pin;
-    uint8_t m_backward_pin;
-    uint8_t m_speed_pin;
-  }
-  MOTOR_L = {3, 5, 9}, MOTOR_R = {6, 7, 10};
-
-public:
-  int init() {
-    MOTOR_L.init();
-    MOTOR_R.init();
-    return 0;
-  }
-
-  void loop() {
-    if (m_target.left_forward != m_current.left_forward) {
-      m_current.left_forward =
-        MOTOR_L.set_forward(m_target.left_forward);
-    }
-
-    if (m_target.right_forward != m_current.right_forward) {
-      m_current.right_forward =
-        MOTOR_R.set_forward(m_target.right_forward);
-    }
-
-    if (m_target.left_speed != m_current.left_speed) {
-      m_current.left_speed =
-        MOTOR_L.set_speed(m_target.left_speed);
-    }
-
-    if (m_target.right_speed != m_current.right_speed) {
-      m_current.right_speed =
-        MOTOR_R.set_speed(m_target.right_speed);
-    }
-  }
-
-  void handle_control(JoysticMsg & msg)
+struct Motor {
+  void set(const bool forward, const uint16_t speed)
   {
-    uint16_t speed = (abs(msg.vry) >= 512 ? 256 : abs(msg.vry) >> 1);
+    m_target.forward = forward;
+    m_target.speed = speed;
 
-    switch (msg.side) {
-    case 'L':
-      m_target.left_forward = msg.vry > 0;
-      m_target.left_speed = speed;
-      break;
-    case 'R':
-      m_target.right_forward = msg.vry > 0;
-      m_target.right_speed = speed;
-      break;
+    actualize();
+  }
+
+  void actualize() {
+    if (m_current.forward != m_target.forward) {
+      set_is_forward(m_target.forward);
     }
+    if (m_current.speed != m_target.speed) {
+      set_speed(m_target.speed);
+    }
+  }
+
+  static void setup();
+  static volatile uint16_t & pin_2_reg(const uint8_t pin);
+
+  Motor(uint8_t pin1, uint8_t pin2, uint8_t enx)
+    : m_pin1(pin1)
+    , m_pin2(pin2)
+    , m_enx(pin_2_reg(enx))
+  {
+    pinMode(pin1, OUTPUT);
+    pinMode(pin2, OUTPUT);
+    pinMode(enx, OUTPUT);
+
+    m_enx = 0;
   }
 
 private:
-  struct State {
-    bool left_forward = true;
-    bool right_forward = true;
-    uint8_t left_speed = 0;
-    uint8_t right_speed = 0;
-  } m_current, m_target;
-} m_engine;
+  set_speed(const uint16_t value) {
+    m_enx = value;
+    m_current.speed = value;
+
+		Serial.print(": ");
+		Serial.println(value);
+  }
+
+  set_is_forward(const bool is_fwd) {
+	  const auto p1v = is_fwd ? HIGH : LOW;
+	  const auto p2v = is_fwd ? LOW : HIGH;
+    digitalWrite(m_pin1, p1v);
+    digitalWrite(m_pin2, p2v);
+    m_current.forward = is_fwd;
+
+		Serial.print(pin_name(m_pin1));
+		Serial.print(": ");
+		Serial.print(p1v);
+		Serial.print("; ");
+
+		Serial.print(pin_name(m_pin2));
+		Serial.print(": ");
+		Serial.println(p2v);
+  }
+
+private:
+  struct State
+  {
+   bool forward = true;
+   uint16_t speed = 0;
+	} m_current, m_target;
+
+  const uint8_t m_pin1;
+  const uint8_t m_pin2;
+  volatile uint16_t & m_enx;
+
+}
+ g_motor_A{IN1, IN2, ENA},
+ g_motor_B{IN3, IN4, ENB};
+
+
+struct LedRegistor {
+  static setup() {
+    pinMode(DATA, OUTPUT);
+    pinMode(LATCH, OUTPUT);
+    pinMode(CLOCK, OUTPUT);
+  }
+
+  void loop() {
+    auto now = millis();
+
+    static const byte values[] = {
+      //0b00000001,
+      //0b00000010,
+      //0b00000100,
+      //0b00001000,
+      //0b00010000,
+      0b11111000,
+      0b10101000,
+      //0b00100000,
+      //0b01000000,
+      //0b10000000
+    };
+
+    if (now - m_last < 1000) {
+      return;
+    }
+
+    m_last = now;
+
+    digitalWrite(LATCH, LOW);
+    shiftOut(DATA, CLOCK, MSBFIRST, values[m_state++ % sizeof(values)]);
+    digitalWrite(LATCH, HIGH);
+    Serial.print("Register outpu: ");
+    Serial.println(values[m_state % sizeof(values)], BIN);
+  }
+
+private:
+  byte m_state = 0;
+  unsigned long m_last = 0;
+} g_LEDs;
+
+volatile uint16_t & Motor::pin_2_reg(const uint8_t pin)
+{
+  switch(pin) {
+  case 9: return OCR1A;
+  case 10: return OCR1B;
+  default:
+    Serial.print("Unexpected PIN");
+    while(true) {
+      delay(1000);
+    }
+    return OCR1B;
+  }
+}
+
+void blink(int freq, int count, int pose = 1000)
+{
+  for (int i = count; i > 0; --i) {
+    digitalWrite(LED, HIGH);
+    delay(freq);
+    digitalWrite(LED, LOW);
+    delay(freq);
+  }
+  delay(pose);
+}
+
+
+void moveServo(int angle)
+{
+  // Convert angle (0-180) to microseconds (1000-2000)
+  int pulseWidth = map(angle, 0, 254, 500, 1500);
+
+  digitalWrite(SERVO, HIGH);
+  delayMicroseconds(pulseWidth);
+  digitalWrite(SERVO, LOW);
+
+  // The servo needs a ~20ms total cycle
+  delayMicroseconds(20000 - pulseWidth);
+}
+
+
+void Motor::setup()
+{
+  // Setup PWM for 20KHz
+  TCCR1A = 0;
+  TCCR1B = 0;
+  TCNT1  = 0;
+
+   // Устанавливаем Mode 10 (PWM, Phase Correct)
+  // Частота = F_CPU / (2 * Prescaler * TOP)
+  // 16 000 000 / (2 * 1 * 400) = 20 000 Гц
+  TCCR1A = _BV(COM1A1) | _BV(COM1B1) | _BV(WGM11);
+  TCCR1B = _BV(WGM13) | _BV(CS10);
+  ICR1 = 400;
+}
 
 void setup() {
-  #ifdef DEBUG
-  Serial.begin(11520);
-  #define LOG(fmt, ...) Serial.printf(fmt, ##__VA_ARGS__);
-  #else
-  #define LOG(fmt, ...)
-  #endif
 
-  if (!m_radio.init()) {
-    LOG("Radio initialization failed\n");
-  }
+  LedRegistor::setup();
+  Motor::setup();
 
-  if (!m_engine.init()) {
-    LOG("Engine initialization failed\n");
-  }
+  pinMode(LED, OUTPUT);
+  pinMode(SERVO, OUTPUT);
 
-  LOG("Initializetion compete\n");
+  setupReceiver(RX);
+
+  Serial.begin(9600);
+  Serial.println("Initialized!");
 }
 
-void handle_message(const JoysticMsg & msg)
-{
-  //int16_t vrx; [-512; 512]
-  //int16_t vry; [-512; 512]
-  //bool     sw;
 
+void printBuffer(uint8_t* buffer, size_t size) {
+  for (size_t i = 0; i < size; i++) {
+    if (buffer[i] < 0x10) {
+      Serial.print('0');
+    }
+    Serial.print(buffer[i], HEX);
+    Serial.print(' ');
+  }
+  Serial.print('\n');
 }
+
 
 void radio_loop() {
-    // Set buffer to maximum message length allowed by the library
-    uint8_t buf[RH_ASK_MAX_MESSAGE_LEN];
-    uint8_t buflen = sizeof(buf);
-    if (m_radio.recv(buf, &buflen) == 0) {
-      return;
-    }
-    buf[buflen] = '\0';
+  static constexpr uint8_t buf_size = 128;
+  byte buf[buf_size];
+  uint8_t num = 0;
 
-    //C[0-9]{1}....
-    if (buflen < 3 || buf[0] != 'C' || buf[1] < '0' || buf[1] > '9') {
-      LOG("Unknown message fromat: %s\n", buf);
+  if(TRF_ERR_SUCCESS == getReceivedData(buf, sizeof(buf), num)) {
+    if (num == 0) {
       return;
     }
 
-    const uint8_t channel = buf[1] - '10';
-    const uint8_t cmd = buf[2];
-
-    //if (channel != RC_CHANNEL) {
-    //  LOG("Skip '%c' for channel %d: %s\n", cmd, channel, buf);
-    //  return;
-    //}
-
-    switch (cmd) {
-    case 'R':
-    case 'L': {
-        //...[LR]{X[+-][0-9]{3}Y[+-][0-9]{3}W[01]}
-        JoysticMsg msg;
-
-        msg.side = cmd;
-
-        if (buflen != 17) {
-          buf[buflen] = '\0';
-          LOG("Unexpected message: %s\n", buf);
-          return;
-        }
-
-        if (buf[4] != 'X' || buf[5] != '+' || buf[5] != '-') {
-          LOG("Unexpected format (waiting for X +/- in the position 5): %s\n", buf);
-          return;
-        }
-
-        uint8_t s = buf[5] == '+';
-
-        msg.vrx =
-          (buf[6] - '0') * 100 * s +
-          (buf[7] - '0') * 10 * s +
-          (buf[8] - '0') * s;
-
-        if (buf[9] != 'Y' || buf[10] != '+' || buf[10] != '-') {
-          LOG("Unexpected format (waiting for Y +/- in the position 10): %s\n", buf);
-          return;
-        }
-
-        msg.vry =
-          (buf[11] - '0') * 100 * s +
-          (buf[12] - '0') * 10 * s +
-          (buf[13] - '0') * s;
-
-        if (buf[14] != 'W') {
-          LOG("Unexpected format (wating switch in the position 14): %s\n", buf);
-          return;
-        }
-
-        msg.sw = buf[15] == '1';
-        LOG("X: %d; Y: %d; SW: %d;\n", msg.vrx, msg.vry, msg.sw);
-
-        m_engine.handle_control(msg);
-
-        break;
+    if (num == 1) {
+      if (buf[0] == 'z' || buf[0] == 'Z') {
+        Serial.print(".");
       }
-    default:
-        LOG("Unimplemented message: %s\n", buf);
+      else {
+        Serial.println("Unknown command...");
+		    printBuffer(buf, num);
+      }
+      return;
     }
+
+		printBuffer(buf, num);
+
+    if (num == 3) {
+      bool is_forward = true;
+      const uint16_t val = buf[1] << 8 | buf[2];
+      switch (buf[0]) {
+        //case 's':
+        //case 'S':
+        case 't':
+          moveServo(val);
+          break;
+
+        case 'L':
+          is_forward = false;
+        case 'l':
+          g_motor_B.set(is_forward, val);
+          break;
+        case 'R':
+          is_forward = false;
+        case 'r':
+          g_motor_A.set(is_forward, val);
+          break;
+        default:
+          Serial.println("Unknown 3 bytes command...");
+      }
+    }
+    else {
+      Serial.println("Unknown command...");
+    }
+  }
+}
+
+
+void engine_loop()
+{
+  g_motor_A.actualize();
+  g_motor_B.actualize();
 }
 
 void loop() {
-
-
-    m_engine.loop();
+  radio_loop();
+  engine_loop();
+  g_volt_meter.loop();
+  g_LEDs.loop();
+  //serial_loop();
 }
+
+
+
+
+//void serial_loop()
+//{
+//  delay(500);
+//  if (Serial.available() > 0) {
+//    // Läs den första tillgängliga byten
+//    char c = Serial.read();
+//    switch (c) {
+//    case ';':
+//    case '\n':
+//      return;
+//    case 's':
+//    case 'S':
+//      break;
+//    case 't':
+//    case 'l':
+//    case 'L':
+//    case 'r':
+//    case 'R':
+//    {
+//      uint16_t val = 0;
+//      while (Serial.available() > 0) {
+//        char d = Serial.read();
+//        if (d >= '0' && d <= '9') {
+//          val *= 10;
+//          val += d - '0';
+//        } else {
+//          break;
+//        }
+//      }
+//
+//      bool is_forward = true;
+//      switch(c){
+//        case 't': moveServo(val); break;
+//        case 'L': is_forward = false;
+//        case 'l':
+//          Serial.print("left: ");
+//          Serial.println(val);
+//          g_motor_B.set(is_forward, val);
+//          break;
+//        case 'R': is_forward = false;
+//        case 'r':
+//          Serial.print("right: ");
+//          Serial.println(val);
+//          g_motor_A.set(is_forward, val);
+//          break;
+//        }
+//      //byte buf[2];
+//      //buf[0] = byte(c);
+//      //buf[1] = val;
+//      //send(buf, 2);
+//      //Serial.print(c);
+//      //Serial.println((unsigned int) val);
+//      return;
+//    }
+//    default:
+//      Serial.print("Unknwown ");
+//      Serial.println(c);
+//    }
+//  }
+//}

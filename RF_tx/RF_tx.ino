@@ -1,45 +1,66 @@
-#include <Adafruit_NeoPixel.h>
+//jjkk#include <Adafruit_NeoPixel.h>
 
-#include <RH_ASK.h>
-#include <SPI.h> // Not actually used but needed to compile
-
-
-constexpr uint8_t LED_PIN = 8;
-constexpr uint8_t NUM_LEDS = 1;
-Adafruit_NeoPixel rgbLed(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
-struct RGB {
-    uint8_t r, g, b;
-};
-
-void setColor(const RGB& color, uint8_t brightness = 10) {
-    uint16_t scale = (uint16_t)brightness * 255 / 100;
-    uint8_t r = (uint8_t)(((uint16_t)color.r * scale) / 255);
-    uint8_t g = (uint8_t)(((uint16_t)color.g * scale) / 255);
-    uint8_t b = (uint8_t)(((uint16_t)color.b * scale) / 255);
-    rgbLed.setPixelColor(0, rgbLed.Color(r, g, b));
-    rgbLed.show();
-}
-
-RH_ASK driver(2000, 2, 4);
-
-constexpr RGB COLOR_GREEN = {255, 0, 00};
+#include <TinyRF_TX.h>
 
 void setup()
 {
     Serial.begin(11520);	  // Debugging only
                             //
-    setColor(COLOR_GREEN); // 50% brightness
-    if (!driver.init())
-         Serial.println("init failed");
-
     Serial.println("Initialized!");
+    setupTransmitter();
 }
 
 void loop()
 {
-    const char *msg = "Hello World!";
-    driver.send((uint8_t *)msg, strlen(msg));
-    driver.waitPacketSent();
-    Serial.println(".");
-    delay(1000);
+
+  if (Serial.available() > 0) {
+    // Läs den första tillgängliga byten
+    char c = Serial.read();
+    switch (c) {
+    case ';':
+    case '\n':
+      return;
+    case 's':
+    case 'S':
+      {
+        byte buf[1];
+        buf[0] = byte(c);
+        send(buf, 1);
+        Serial.println(c);
+      }
+      break;
+    case 't':
+    case 'l':
+    case 'L':
+    case 'r':
+    case 'R':
+    {
+      uint16_t val = 0;
+      while (Serial.available() > 0) {
+        char d = Serial.read();
+        if (d >= '0' && d <= '9') {
+          val *= 10;
+          val += d - '0';
+        } else {
+          break;
+        }
+      }
+      byte buf[3];
+      buf[0] = byte(c);
+      buf[1] = val >> 8;
+      buf[2] = val & 0xff;
+      send(buf, 3);
+      Serial.print(c);
+      Serial.println((unsigned int) val);
+      return;
+    }
+    default:
+      Serial.print("Unknwown ");
+      Serial.println(c);
+    }
+  }
+
+  send((byte*)"z", 1);
+  Serial.println("z");
+  delay(1000);
 }
