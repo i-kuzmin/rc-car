@@ -1,4 +1,7 @@
-#include "volt-meter.h"
+#include "led-register.hpp"
+#include "motor.hpp"
+#include "volt-meter.hpp"
+
 
 //#include <RH_ASK.h>
 //#include <SPI.h> // Not actually used but needed to compile
@@ -12,9 +15,6 @@
 
 //#define DEBUG 1
 
-// 0X3C or 0X3D
-// #define I2C_ADDRESS 0x3C
-//
 #include <TinyRF_RX.h>
 
 #define LED 0
@@ -36,163 +36,11 @@
 #define DATA  5
 
 
-VoltMeter<S_PWR> g_volt_meter;
+VoltMeter<S_PWR, 2000/*ms*/> g_volt_meter;
+LedRegistor<DATA, LATCH, CLOCK> g_led_register(g_volt_meter);
 
-const char * pin_name(uint8_t pin)
-{
-  switch (pin) {
-	case IN1: return "IN1";
-	case IN2: return "IN2";
-	case IN3: return "IN3";
-	case IN4: return "IN4";
-	case ENA: return "INA";
-	case ENB: return "INB";
-  default: return "?";
-	}
-}
-
-
-struct Motor {
-  void set(const bool forward, const uint16_t speed)
-  {
-    m_target.forward = forward;
-    m_target.speed = speed;
-
-    actualize();
-  }
-
-  void actualize() {
-    if (m_current.forward != m_target.forward) {
-      set_is_forward(m_target.forward);
-    }
-    if (m_current.speed != m_target.speed) {
-      set_speed(m_target.speed);
-    }
-  }
-
-  static void setup();
-  static volatile uint16_t & pin_2_reg(const uint8_t pin);
-
-  Motor(uint8_t pin1, uint8_t pin2, uint8_t enx)
-    : m_pin1(pin1)
-    , m_pin2(pin2)
-    , m_enx(pin_2_reg(enx))
-  {
-    pinMode(pin1, OUTPUT);
-    pinMode(pin2, OUTPUT);
-    pinMode(enx, OUTPUT);
-
-    m_enx = 0;
-  }
-
-private:
-  set_speed(const uint16_t value) {
-    m_enx = value;
-    m_current.speed = value;
-
-		Serial.print(": ");
-		Serial.println(value);
-  }
-
-  set_is_forward(const bool is_fwd) {
-	  const auto p1v = is_fwd ? HIGH : LOW;
-	  const auto p2v = is_fwd ? LOW : HIGH;
-    digitalWrite(m_pin1, p1v);
-    digitalWrite(m_pin2, p2v);
-    m_current.forward = is_fwd;
-
-		Serial.print(pin_name(m_pin1));
-		Serial.print(": ");
-		Serial.print(p1v);
-		Serial.print("; ");
-
-		Serial.print(pin_name(m_pin2));
-		Serial.print(": ");
-		Serial.println(p2v);
-  }
-
-private:
-  struct State
-  {
-   bool forward = true;
-   uint16_t speed = 0;
-	} m_current, m_target;
-
-  const uint8_t m_pin1;
-  const uint8_t m_pin2;
-  volatile uint16_t & m_enx;
-
-}
- g_motor_A{IN1, IN2, ENA},
- g_motor_B{IN3, IN4, ENB};
-
-
-struct LedRegistor {
-  static setup() {
-    pinMode(DATA, OUTPUT);
-    pinMode(LATCH, OUTPUT);
-    pinMode(CLOCK, OUTPUT);
-  }
-
-  void loop() {
-    auto now = millis();
-
-    static const byte values[] = {
-      //0b00000001,
-      //0b00000010,
-      //0b00000100,
-      //0b00001000,
-      //0b00010000,
-      0b11111000,
-      0b10101000,
-      //0b00100000,
-      //0b01000000,
-      //0b10000000
-    };
-
-    if (now - m_last < 1000) {
-      return;
-    }
-
-    m_last = now;
-
-    digitalWrite(LATCH, LOW);
-    shiftOut(DATA, CLOCK, MSBFIRST, values[m_state++ % sizeof(values)]);
-    digitalWrite(LATCH, HIGH);
-    Serial.print("Register outpu: ");
-    Serial.println(values[m_state % sizeof(values)], BIN);
-  }
-
-private:
-  byte m_state = 0;
-  unsigned long m_last = 0;
-} g_LEDs;
-
-volatile uint16_t & Motor::pin_2_reg(const uint8_t pin)
-{
-  switch(pin) {
-  case 9: return OCR1A;
-  case 10: return OCR1B;
-  default:
-    Serial.print("Unexpected PIN");
-    while(true) {
-      delay(1000);
-    }
-    return OCR1B;
-  }
-}
-
-void blink(int freq, int count, int pose = 1000)
-{
-  for (int i = count; i > 0; --i) {
-    digitalWrite(LED, HIGH);
-    delay(freq);
-    digitalWrite(LED, LOW);
-    delay(freq);
-  }
-  delay(pose);
-}
-
+Motor g_motor_A {IN1, IN2, ENA};
+Motor g_motor_B {IN3, IN4, ENB};
 
 void moveServo(int angle)
 {
@@ -208,33 +56,19 @@ void moveServo(int angle)
 }
 
 
-void Motor::setup()
+void setup()
 {
-  // Setup PWM for 20KHz
-  TCCR1A = 0;
-  TCCR1B = 0;
-  TCNT1  = 0;
+    Serial.begin(9600);
+    Serial.println("Initialized!");
 
-   // Устанавливаем Mode 10 (PWM, Phase Correct)
-  // Частота = F_CPU / (2 * Prescaler * TOP)
-  // 16 000 000 / (2 * 1 * 400) = 20 000 Гц
-  TCCR1A = _BV(COM1A1) | _BV(COM1B1) | _BV(WGM11);
-  TCCR1B = _BV(WGM13) | _BV(CS10);
-  ICR1 = 400;
-}
+    Motor::setup();
 
-void setup() {
+    g_volt_meter.setup();
+    g_led_register.setup();
 
-  LedRegistor::setup();
-  Motor::setup();
+    pinMode(SERVO, OUTPUT);
 
-  pinMode(LED, OUTPUT);
-  pinMode(SERVO, OUTPUT);
-
-  setupReceiver(RX);
-
-  Serial.begin(9600);
-  Serial.println("Initialized!");
+    setupReceiver(RX);
 }
 
 
@@ -303,22 +137,15 @@ void radio_loop() {
   }
 }
 
-
-void engine_loop()
-{
-  g_motor_A.actualize();
-  g_motor_B.actualize();
-}
-
 void loop() {
   radio_loop();
-  engine_loop();
+
+  g_motor_A.actualize();
+  g_motor_B.actualize();
   g_volt_meter.loop();
-  g_LEDs.loop();
+  g_led_register.loop();
   //serial_loop();
 }
-
-
 
 
 //void serial_loop()
