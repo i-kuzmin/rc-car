@@ -22,7 +22,7 @@ void setup() {
   display.clearDisplay();
   display.setTextSize(2);
   display.setTextColor(SSD1306_WHITE);
-  display.setCursor(0,2);
+  display.setCursor(2,2);
   display.println("Hello,\nWorld!\n0123456789abcdefghijklmnopqrst\nfour\nfive");
   display.display();
 }

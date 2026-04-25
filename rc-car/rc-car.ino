@@ -105,11 +105,11 @@ void radio_loop() {
       return;
     }
 
-		printBuffer(buf, num);
+		//printBuffer(buf, num);
 
-    if (num == 3) {
+    if (num == 3 || num == 6) {
       bool is_forward = true;
-      const uint16_t val = buf[1] << 8 | buf[2];
+      uint16_t val = buf[1] << 8 | buf[2];
       switch (buf[0]) {
         //case 's':
         //case 'S':
@@ -129,6 +129,31 @@ void radio_loop() {
           break;
         default:
           Serial.println("Unknown 3 bytes command...");
+      }
+
+      if (num == 6) {
+        is_forward = true;
+        val = buf[4] << 8 | buf[5];
+        switch (buf[3]) {
+          //case 's':
+          //case 'S':
+          case 't':
+            moveServo(val);
+            break;
+
+          case 'L':
+            is_forward = false;
+          case 'l':
+            g_motor_B.set(is_forward, val);
+            break;
+          case 'R':
+            is_forward = false;
+          case 'r':
+            g_motor_A.set(is_forward, val);
+            break;
+          default:
+            Serial.println("Unknown 6 bytes command...");
+        }
       }
     }
     else {

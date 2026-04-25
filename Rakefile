@@ -18,7 +18,8 @@ def build fqbn, sketch, depends: [], upload: '', port: PORT, thd: []
   binary = "#{BUILD}/#{sketch}/#{sketch}.ino.bin"
 
   file binary  => ["#{sketch}/#{sketch}.ino"] + depends do
-    sh "arduino-cli compile  #{sketch} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
+    #sh "arduino-cli compile -j 0  #{sketch} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
+    sh "arduino-cli compile --clean -j 0  #{sketch} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
   end
 
   task "#{sketch}:compile" => [binary]
@@ -146,7 +147,6 @@ esp32c3 'RF_tx', port:'/dev/cu.usbmodem21401'
 esp32c6 'volt'
 esp32c6 'oled' # -> "Adafruit SSD1306", "Adafruit NeoPixel"
 esp32c3 'uat'
-esp32c3 'rc', thd:["Adafruit ADS1X15"], port:'/dev/cu.usbmodem21401'
 esp32c6 'ina226' # -> "INA226"
 
 esp32c3 'sensor'
@@ -154,8 +154,13 @@ esp32c3 'df_mini'
 
 #atmega8 'rc-car'
 
-nano 'rc-car', port:'/dev/cu.wchusbserial21120', thd: [ "TinyRF"]
+nano 'rc-car',
+  port:'/dev/cu.wchusbserial21120',
+  thd: [ "TinyRF"]
 
+esp32c3 'rc',
+  port:'/dev/cu.usbmodem21401',
+  thd:["Adafruit ADS1X15", "TinyRF"]
 
 
 nano 'RF_rx'

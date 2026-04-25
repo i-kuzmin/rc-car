@@ -1,6 +1,8 @@
 #pragma once
+#include "log.h"
 
 class Motor {
+    static constexpr bool DEBUG = true;
 public:
 
     void set(const bool forward, const uint16_t speed)
@@ -14,9 +16,12 @@ public:
     void actualize() {
         if (m_current.forward != m_target.forward) {
             set_is_forward(m_target.forward);
+            LOGn(m_target.forward ? "↑" : "↓");
         }
         if (m_current.speed != m_target.speed) {
             set_speed(m_target.speed);
+            LOG("V:");
+            LOGn(m_target.speed);
         }
     }
 
@@ -51,9 +56,6 @@ public:
     set_speed(const uint16_t value) {
         m_enx = value;
         m_current.speed = value;
-
-        Serial.print(": ");
-        Serial.println(value);
     }
 
     set_is_forward(const bool is_fwd) {
@@ -62,6 +64,7 @@ public:
         digitalWrite(m_pin1, p1v);
         digitalWrite(m_pin2, p2v);
         m_current.forward = is_fwd;
+
 
         //Serial.print(pin_name(m_pin1));
         //Serial.print(": ");

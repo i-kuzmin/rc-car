@@ -25,16 +25,16 @@ public:
   }
 
   template<typename J>
-  void callibrate(J& j) {
+  void calibrate(J& j) {
     if (DEBUG) {
       Serial.print("Getting offset. (don't touch stick)");
     }
-    j.callibrate_offset();
+    j.calibrate_offset();
 
     if (DEBUG) {
       Serial.print("Getting min-max. (circly around stick)");
     }
-    j.callibrate_min_max();
+    j.calibrate_min_max();
 
     m_prefs.begin("rc", /*read only*/false);
     set("off", j.vrx, j.x_offset());

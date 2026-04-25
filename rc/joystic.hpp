@@ -2,6 +2,14 @@
 
 #include <Adafruit_ADS1X15.h>
 
+
+struct IJoysticHandler
+{
+    virtual void handle_y_change(int16_t speed) = 0;
+    virtual void handle_x_change(int16_t speed) = 0;
+    //virtual void handle_button(bool is_pressed) = 0;
+};
+
 class Joystic {
 public:
   static bool setup(Adafruit_ADS1115 & adc)
@@ -10,6 +18,8 @@ public:
       return false;
     }
     adc.setGain(GAIN_ONE);
+    adc.setDataRate(RATE_ADS1115_128SPS);
+    delay(500);
     return true;
   }
 
@@ -21,6 +31,8 @@ class JoysticT : public Joystic
   static constexpr bool DEBUG = true;
   using self = JoysticT<VRX, VRY, MAP_LOW, MAP_HIGH>;
 
+  static constexpr float ALPHA = 0.2;
+
 public:
   static constexpr auto vrx = VRX;
   static constexpr auto vry = VRY;
@@ -30,17 +42,51 @@ public:
     : m_adc(adc)
   {}
 
-  auto mapX() const { return map_(VRX, m_x_offset, m_x_min, m_x_max); }
-  auto mapY() const { return map_(VRY, m_y_offset, m_y_min, m_y_max); }
+  void begin(IJoysticHandler & rc) {
+    m_rc = &rc;
+  }
 
-  auto rawX() const { return raw_(VRX, m_x_offset); }
-  auto rawY() const { return raw_(VRY, m_y_offset); }
+  void loop() {
+    if (!m_rc) return;
+
+    //const int16_t x = get_x();
+    //if (m_last_x != x) {
+    //  m_last_x = x;
+    //  m_rc->handle_x_change(x);
+    //}
+
+    const int16_t y = map_y();
+    if (m_last_y != y) {
+      m_last_y = y;
+      m_rc->handle_y_change(y);
+    }
+  }
+
+  //auto offsetX() const { return raw(VRX) - m_x_offset; }
+  //auto offsetY() const { return raw(VRY) - m_y_offset; }
+  int16_t get_x() { return map_x(filter_x()); }
+  int16_t get_y() { return map_y(filter_y()); }
+
+  int16_t raw_x() const { return raw(VRX); }
+  int16_t raw_y() const { return raw(VRY); }
+
+  int16_t map_x() const { return map_(raw_x(), m_x_offset, m_x_min, m_x_max); }
+  int16_t map_x(const int16_t raw) const { return map_(raw, m_x_offset, m_x_min, m_x_max); }
+
+  int16_t map_y() const { return map_(raw_y(), m_y_offset, m_y_min, m_y_max); }
+  int16_t map_y(const int16_t raw) const { return map_(raw, m_y_offset, m_y_min, m_y_max); }
 
 
-  void callibrate_offset()
+  int16_t filter_x() { return filter(VRX, raw_x()); }
+  int16_t filter_x(const int16_t raw) { return filter(VRX, raw); }
+
+  int16_t filter_y() { return filter(VRY, raw_y()); }
+  int16_t filter_y(const int16_t raw) { return filter(VRY, raw); }
+
+  void calibrate_offset()
   {
-    m_x_offset = callibrate_offset<VRX>();
-    m_y_offset = callibrate_offset<VRY>();
+    m_x_offset = calibrate_offset<VRX>();
+    m_y_offset = calibrate_offset<VRY>();
     if (DEBUG) {
       Serial.print("\n resulitng offsets:  ");
       Serial.print(m_x_offset);
@@ -50,7 +96,7 @@ public:
     }
   }
 
-  void callibrate_min_max()
+  void calibrate_min_max()
   {
     m_x_min = 0; m_x_max = 0;
     m_y_min = 0; m_y_max = 0;
@@ -116,31 +162,45 @@ public:
 
 private:
   int16_t map_(
-          const uint8_t vrx,
+          const int16_t raw,
           const uint16_t offset,
           const int16_t min,
           const int16_t max) const
   {
-    const int16_t v = m_adc.readADC_SingleEnded(vrx) - offset;
+    const int16_t v = raw - offset;
     if (v > 0) {
-      if (v < 12) {
-        return 0;
-      }
-      return map(v, 10, max, MAP_LOW, MAP_HIGH);
+      if (v < 30) return 0;
+      if (v > max) return MAP_HIGH;
+      const auto result = map(v, 30, max, MAP_LOW, MAP_HIGH);
+      return abs(MAP_HIGH - result) < 30 ? MAP_HIGH : result;
     }
-    if (v > -12) {
-        return 0;
-    }
-    return map(v, min, -10, -MAP_HIGH, -MAP_LOW);
+    if (v > -30) return 0;
+    if (v < min) return -MAP_HIGH;
+
+    const auto result = map(v, min, -30, -MAP_HIGH, -MAP_LOW);
+    return abs(-MAP_HIGH - result) < 30 ? -MAP_HIGH : result;
   }
 
-  int16_t raw_(const uint8_t vrx, const uint16_t offset) const
+  int16_t raw(const uint8_t vr) const
   {
-    return m_adc.readADC_SingleEnded(vrx) - offset;
+      return m_adc.readADC_SingleEnded(vr);
   }
+
+  int16_t filter(const uint8_t vr, const int16_t raw)
+  {
+    m_filtered_value[vr] = m_filtered_value[vr] * (1.0 - ALPHA) + (raw * ALPHA);
+    return round(m_filtered_value[vr]);
+  }
+
+  float volt(const uint8_t vr) const
+  {
+      const auto v = m_adc.readADC_SingleEnded(vr);
+      return m_adc.computeVolts(v);
+  }
+
 
   template<uint8_t VR>
-  uint16_t callibrate_offset()
+  uint16_t calibrate_offset()
   {
     long last = 0;
     long value = 0;
@@ -156,6 +216,12 @@ private:
 
 private:
   Adafruit_ADS1115 & m_adc;
+  IJoysticHandler * m_rc;
+
+  int16_t m_last_x {0};
+  int16_t m_last_y {0};
+
+  float m_filtered_value[4] = {0};
 
   unsigned short m_x_offset {}, m_y_offset {};
   short m_x_min {}, m_x_max {};

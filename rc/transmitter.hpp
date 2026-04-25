@@ -1,66 +1,45 @@
 #pragma once
+#include "log.h"
+
 #include <TinyRF_TX.h>
 
-struct Transmitter {
-  static void setup() {
+class Transmitter {
+  static constexpr bool DEBUG = false;
+public:
+  void setup() {
     setupTransmitter();
   }
 
-  static void loop() {
-    if (Serial.available() > 0) {
-      delay(200);
-      // Läs den första tillgängliga byten
-      char c = Serial.read();
-      switch (c) {
-        case ';':
-        case '\n':
-          return;
-        case 's':
-        case 'S':
-          {
-            byte buf[1];
-            buf[0] = byte(c);
-            send(buf, 1);
-            Serial.println(c);
-          }
-          break;
-        case 't':
-        case 'l':
-        case 'L':
-        case 'r':
-        case 'R':
-          {
-            uint16_t val = 0;
-            while (Serial.available() > 0) {
-              char d = Serial.read();
-              if (d >= '0' && d <= '9') {
-                val *= 10;
-                val += d - '0';
-              } else {
-                break;
-              }
-            }
-            byte buf[3];
-            buf[0] = byte(c);
-            buf[1] = val >> 8;
-            buf[2] = val & 0xff;
-            send(buf, 3);
-            Serial.print(c);
-            Serial.println((unsigned int) val);
-            return;
-          }
-        default:
-          Serial.print("Unknwown ");
-          Serial.println(c);
-      }
-    }
-
-    static long long last_send = 0;
+  void loop()
+  {
     auto now = millis();
-    if (now - last_send > 1000) {
-      last_send = now;
-      send((byte*)"z", 1);
-      Serial.println("z");
-    }
+    if (now - m_last_send < 100) return;
+
+    m_last_send = now;
+
+    byte msg[6];
+    msg[0] = m_left_speed > 0 ? 'L' : 'l';
+    msg[1] = abs(m_left_speed) >> 8 & 0xff;
+    msg[2] = abs(m_left_speed)      & 0xff;
+
+    msg[3] = m_right_speed > 0 ? 'R' : 'r';
+    msg[4] = abs(m_right_speed) >> 8 & 0xff;
+    msg[5] = abs(m_right_speed)      & 0xff;
+    send(msg, 6);
+
+    LOG('.');
   }
+
+  void set_left_speed(int16_t value) {
+      m_left_speed = value;
+  }
+
+  void set_right_speed(int16_t value) {
+      m_right_speed = value;
+  }
+
+private:
+  int16_t m_left_speed {0};
+  int16_t m_right_speed {0};
+  long long m_last_send {0};
 };
