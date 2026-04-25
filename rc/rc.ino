@@ -9,6 +9,8 @@
 
 static constexpr bool DEBUG = false;
 
+#define LED 8
+
 Adafruit_ADS1115 g_adc;
 
 JoysticT</*pins:*/0, 1, /*scale module limits:*/ 100, 300> g_R(g_adc);
@@ -121,7 +123,10 @@ void setup()
 
   g_rc.begin();
 
-  g_transmitter.setup();
+  if (!g_transmitter.setup()) {
+    LOGn("Can't initialize radio transmittor.");
+    while(true);
+  }
 
   analogSetAttenuation(ADC_11db);
   analogReadResolution(12);
@@ -137,20 +142,20 @@ void loop()
   g_L.loop();
   g_R.loop();
 
-  static long long last_raw = 0;
-  static const int N = 10;
-  long long raw = 0;
-  for (int i = 0; i < N; ++i) {
-    raw += analogReadMilliVolts(0);
-    delay(2);
-  }
-  raw /= N;
+  //static long long last_raw = 0;
+  //static const int N = 10;
+  //long long raw = 0;
+  //for (int i = 0; i < N; ++i) {
+  //  raw += analogReadMilliVolts(0);
+  //  delay(2);
+  //}
+  //raw /= N;
 
-  if (last_raw != raw) {
-    last_raw = raw;
-    Serial.print("\r           \r");
-    Serial.print(raw);
-  }
+  //if (last_raw != raw) {
+  //  last_raw = raw;
+  //  Serial.print("\r           \r");
+  //  Serial.print(raw);
+  //}
 
   //static uint16_t last_L = 0;
   //static uint16_t last_R = 0;

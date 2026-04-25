@@ -2,9 +2,9 @@
 #include "motor.hpp"
 #include "volt-meter.hpp"
 
+#include <RH_ASK.h>
+#include <SPI.h>
 
-//#include <RH_ASK.h>
-//#include <SPI.h> // Not actually used but needed to compile
 //#include <cstdint>
 //
 //NANO: PWM - D3, D5, D6, D9, D10, D11
@@ -12,10 +12,6 @@
 // all the rest 590Hz
 //
 // Hardware iterrupt on D2 and D3
-
-//#define DEBUG 1
-
-#include <TinyRF_RX.h>
 
 #define LED 0
 
@@ -27,20 +23,23 @@
 #define IN4 8
 #define ENB 9
 
-#define SERVO A0
-#define S_PWR A1
+#define S_PWR A0 /*yello*/
+#define SERVO A1 /*orange*/
 
-#define RX 2
-#define CLOCK 3
-#define LATCH 4
-#define DATA  5
+#define RX    6 /*blue*/
+#define CLOCK 5 /*green*/
+#define LATCH 4 /*yello*/
+#define DATA  3 /*orange*/
 
+static constexpr bool DEBUG = 0;
 
 VoltMeter<S_PWR, 2000/*ms*/> g_volt_meter;
 LedRegistor<DATA, LATCH, CLOCK> g_led_register(g_volt_meter);
 
 Motor g_motor_A {IN1, IN2, ENA};
 Motor g_motor_B {IN3, IN4, ENB};
+
+RH_ASK rf_driver(2000, RX, 1, A7);
 
 void moveServo(int angle)
 {
@@ -59,7 +58,7 @@ void moveServo(int angle)
 void setup()
 {
     Serial.begin(9600);
-    Serial.println("Initialized!");
+    delay(500);
 
     Motor::setup();
 
@@ -68,11 +67,23 @@ void setup()
 
     pinMode(SERVO, OUTPUT);
 
-    setupReceiver(RX);
+    //setupReceiver(RX);
+    if (!rf_driver.init()) {
+      Serial.println("Can't initialize radio");
+      while(true);
+    }
+    delay(200);
+
+    Serial.println("Initialized!");
 }
 
 
-void printBuffer(uint8_t* buffer, size_t size) {
+void print_buffer(const uint8_t * const buffer, const int8_t size)
+{
+  if (!DEBUG) {
+    return;
+  }
+
   for (size_t i = 0; i < size; i++) {
     if (buffer[i] < 0x10) {
       Serial.print('0');
@@ -81,83 +92,76 @@ void printBuffer(uint8_t* buffer, size_t size) {
     Serial.print(' ');
   }
   Serial.print('\n');
+  Serial.flush();
 }
 
+uint16_t read_value(uint8_t * p) { return p[0] << 8 | p[1]; }
+
+size_t handle_command(byte * p, size_t len)
+{
+	if (len < 1) return 0; //sanity
+
+	switch(auto cmd = p[0]) {
+  case 'z':
+  case 'Z':
+		LOG('.');
+		return 1;
+
+	case 't':
+		if (len < 3) return 0;
+		//moveServo(read_value(token + 1));
+		return 3;
+
+  case 'L':
+	case 'l':
+		if (len < 3) return 0;
+    {
+      const auto value = read_value(p + 1);
+      LOG(cmd); LOG(" -> "); LOGn(value);
+      g_motor_B.set(/*forward*/ cmd == 'l' ? true : false, value);
+    }
+		return 3;
+
+  case 'R':
+	case 'r':
+		if (len < 3) return 0;
+    {
+      const auto value = read_value(p + 1);
+      LOG(cmd); LOG(" -> "); LOGn(value);
+      g_motor_A.set(/*forward*/ cmd == 'r' ? true : false, value);
+    }
+		return 3;
+	default:
+		return 0;
+	}
+}
 
 void radio_loop() {
-  static constexpr uint8_t buf_size = 128;
-  byte buf[buf_size];
-  uint8_t num = 0;
+  byte buf[RH_ASK_MAX_MESSAGE_LEN];
+  uint8_t buflen = sizeof(buf);
 
-  if(TRF_ERR_SUCCESS == getReceivedData(buf, sizeof(buf), num)) {
-    if (num == 0) {
-      return;
-    }
-
-    if (num == 1) {
-      if (buf[0] == 'z' || buf[0] == 'Z') {
-        Serial.print(".");
-      }
-      else {
-        Serial.println("Unknown command...");
-		    printBuffer(buf, num);
-      }
-      return;
-    }
-
-		//printBuffer(buf, num);
-
-    if (num == 3 || num == 6) {
-      bool is_forward = true;
-      uint16_t val = buf[1] << 8 | buf[2];
-      switch (buf[0]) {
-        //case 's':
-        //case 'S':
-        case 't':
-          moveServo(val);
-          break;
-
-        case 'L':
-          is_forward = false;
-        case 'l':
-          g_motor_B.set(is_forward, val);
-          break;
-        case 'R':
-          is_forward = false;
-        case 'r':
-          g_motor_A.set(is_forward, val);
-          break;
-        default:
-          Serial.println("Unknown 3 bytes command...");
-      }
-
-      if (num == 6) {
-        is_forward = true;
-        val = buf[4] << 8 | buf[5];
-        switch (buf[3]) {
-          //case 's':
-          //case 'S':
-          case 't':
-            moveServo(val);
-            break;
-
-          case 'L':
-            is_forward = false;
-          case 'l':
-            g_motor_B.set(is_forward, val);
-            break;
-          case 'R':
-            is_forward = false;
-          case 'r':
-            g_motor_A.set(is_forward, val);
-            break;
-          default:
-            Serial.println("Unknown 6 bytes command...");
-        }
-      }
-    }
-    else {
-      Serial.println("Unknown command...");
+  if (rf_driver.recv(buf, &buflen)) {
+    print_buffer(buf, buflen);
+		short len = buflen;
+		for (auto p = buf; len > 0;) {
+			const auto consumed = handle_command(p, len);
+			if (!consumed) {
+			  LOG("Can't handle command(skip the rest): ");
+        print_buffer(p, len);
+				return;
+			}
+      LOG("consumed: ");
+      LOGn(consumed);
+			p += consumed;
+			len -= consumed;
+	  }
+  }
+  else {
+    static long long last = 0;
+    const auto now = millis();
+    if (now - last > 2000) {
+      last = now;
+      LOG('-');
     }
   }
 }

@@ -14,18 +14,35 @@ ATTINY88_FQBN = 'mhetlive:avr:MHETtiny88'
 NANO_FQBN = 'arduino:avr:nano:cpu=atmega328old'
 
 
-def build fqbn, sketch, depends: [], upload: '', port: PORT, thd: []
+def build fqbn, sketch,
+  depends: [],
+  upload: '',
+  port: PORT,
+  thd: [],
+  defs: [],
+  verbose: false,
+  clean: false
+
   binary = "#{BUILD}/#{sketch}/#{sketch}.ino.bin"
 
+
   file binary  => ["#{sketch}/#{sketch}.ino"] + depends do
+    extra = ''
+    extra += ' --build-property "compiler.cpp.extra_flags=\'' + defs.map{|v|"-D#{v}"}.join(' ') + '\'"' if !defs.empty?
+    extra += ' -v' if verbose
+    extra += ' --clean' if clean
     #sh "arduino-cli compile -j 0  #{sketch} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
-    sh "arduino-cli compile --clean -j 0  #{sketch} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
+    sh "arduino-cli compile#{extra} -j 0  #{sketch} --fqbn #{fqbn} --build-path #{BUILD}/#{sketch}"
   end
 
   task "#{sketch}:compile" => [binary]
 
   task "#{sketch}:cat" do
     sh "cat #{port}"
+  end
+
+  task "#{sketch}:clean" do
+    sh "rm -rf #{BUILD}/#{sketch}"
   end
 
   thd.each do |name|
@@ -155,12 +172,14 @@ esp32c3 'df_mini'
 #atmega8 'rc-car'
 
 nano 'rc-car',
-  port:'/dev/cu.wchusbserial21120',
-  thd: [ "TinyRF"]
+  port:'/dev/cu.wchusbserial2140',
+  thd: ["RadioHead"],
+  defs: ['RH_ASK_ARDUINO_USE_TIMER2'],
+  clean: false, verbose: false
 
 esp32c3 'rc',
-  port:'/dev/cu.usbmodem21401',
-  thd:["Adafruit ADS1X15", "TinyRF"]
+  port:'/dev/cu.usbmodem101',
+  thd:["Adafruit ADS1X15", "RadioHead"]
 
 
 nano 'RF_rx'
@@ -168,4 +187,4 @@ nano 'led'
 
 # --------------------------------------------------------------------------------
 
-task :default => ['rc']
+task :default => ['rc-car']
