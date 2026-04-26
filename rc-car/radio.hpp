@@ -6,7 +6,7 @@
 #include <SPI.h>
 
 class Radio {
-  static constexpr bool DEBUG = false;
+  static constexpr bool LOGs = false;
 
 public:
   struct IEventHandler {
@@ -109,7 +109,7 @@ private:
   }
   void print_buffer(const uint8_t * const buffer, const int8_t size)
   {
-    if (!DEBUG) {
+    if (!LOGs) {
       return;
     }
 

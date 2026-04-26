@@ -28,13 +28,13 @@
 #define LATCH 4 /*yello*/
 #define DATA  3 /*orange*/
 
-#define TX 1   /*fake for RH library*/
+#define TX  1  /*fake for RH library*/
 #define PTT A7 /*fake for RH library*/
 
-static constexpr bool DEBUG = 1; // Enables LOGs
+static constexpr bool LOGs = true; // Enables LOGs
 
 VoltMeter<S_PWR, 2000/*ms*/> g_volt_meter;
-LedRegistor<DATA, LATCH, CLOCK> g_led_register(g_volt_meter);
+LedRegistor<DATA, LATCH, CLOCK> g_led_register;
 
 Motor g_motor_R {IN1, IN2, ENA};
 Motor g_motor_L {IN3, IN4, ENB};
@@ -53,7 +53,9 @@ void moveServo(int angle)
   delayMicroseconds(20000 - pulseWidth);
 }
 
-class RC_Car final : public Radio::IEventHandler
+class RC_Car final
+  : public Radio::IEventHandler
+  , public BatteryVoltage::IEventHandler
 {
   void handle_left_motor(bool is_forward, uint16_t speed) override {
     g_motor_L.set(is_forward, speed);
@@ -66,11 +68,16 @@ class RC_Car final : public Radio::IEventHandler
   void handle_remote_lost() override {
     g_motor_L.set(false, 0);
     g_motor_R.set(false, 0);
-    // TODO: change light state
+    g_led_register.set_remote_is_connected(false);
   }
 
   void handle_remote_joined() override {
-    // TODO: change light state
+    g_led_register.set_remote_is_connected();
+  }
+
+private:
+  void handle_battery_level_changed(const BatteryVoltage::Level level) override {
+    g_led_register.set_battery_level(level);
   }
 
 } g_event_handler;
@@ -83,7 +90,7 @@ void setup()
 
     Motor::setup();
 
-    g_volt_meter.setup();
+    g_volt_meter.begin(g_event_handler);
     g_led_register.setup();
 
     pinMode(SERVO, OUTPUT);

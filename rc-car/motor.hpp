@@ -2,7 +2,7 @@
 #include "log.h"
 
 class Motor {
-    static constexpr bool DEBUG = true;
+    static constexpr bool LOGs = true;
 public:
 
     void set(const bool forward, const uint16_t speed)
