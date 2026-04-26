@@ -10,6 +10,7 @@ public:
     : m_battery(batt)
   {}
 
+
   static setup() {
     pinMode(DATA, OUTPUT);
     pinMode(LATCH, OUTPUT);

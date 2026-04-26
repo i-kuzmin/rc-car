@@ -172,7 +172,7 @@ esp32c3 'df_mini'
 #atmega8 'rc-car'
 
 nano 'rc-car',
-  port:'/dev/cu.wchusbserial2140',
+  port:'/dev/cu.wchusbserial10',
   thd: ["RadioHead"],
   defs: ['RH_ASK_ARDUINO_USE_TIMER2'],
   clean: false, verbose: false

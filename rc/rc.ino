@@ -13,8 +13,8 @@ static constexpr bool DEBUG = false;
 
 Adafruit_ADS1115 g_adc;
 
-JoysticT</*pins:*/0, 1, /*scale module limits:*/ 100, 300> g_R(g_adc);
-JoysticT</*pins:*/3, 2, /*scale module limits:*/ 100, 300> g_L(g_adc);
+JoysticT</*pins:*/0, 1, /*scale module limits:*/ 190, 300> g_R(g_adc);
+JoysticT</*pins:*/3, 2, /*scale module limits:*/ 190, 300> g_L(g_adc);
 
 Configure g_configure;
 Transmitter g_transmitter;

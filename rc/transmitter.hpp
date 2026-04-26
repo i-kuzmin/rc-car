@@ -27,11 +27,11 @@ public:
     m_updated = false;
 
     static byte msg[6] = {0};
-    msg[0] = m_left_speed > 0 ? 'L' : 'l';
+    msg[0] = m_left_speed > 0 ? 'l' : 'L';
     msg[1] = abs(m_left_speed) >> 8 & 0xff;
     msg[2] = abs(m_left_speed)      & 0xff;
 
-    msg[3] = m_right_speed > 0 ? 'R' : 'r';
+    msg[3] = m_right_speed > 0 ? 'r' : 'R';
     msg[4] = abs(m_right_speed) >> 8 & 0xff;
     msg[5] = abs(m_right_speed)      & 0xff;
 

@@ -49,13 +49,14 @@ public:
   void loop() {
     if (!m_rc) return;
 
-    //const int16_t x = get_x();
-    //if (m_last_x != x) {
-    //  m_last_x = x;
-    //  m_rc->handle_x_change(x);
-    //}
+    const int16_t x = map_filter_x();
+    if (m_last_x != x) {
+      m_last_x = x;
+      m_rc->handle_x_change(x);
+    }
 
     const int16_t y = map_y();
+    //const int16_t y = map_filter_y();
     if (m_last_y != y) {
       m_last_y = y;
       m_rc->handle_y_change(y);
@@ -64,8 +65,8 @@ public:
 
   //auto offsetX() const { return raw(VRX) - m_x_offset; }
   //auto offsetY() const { return raw(VRY) - m_y_offset; }
-  int16_t get_x() { return map_x(filter_x()); }
-  int16_t get_y() { return map_y(filter_y()); }
+  int16_t map_filter_x() { return map_x(filter_x()); }
+  int16_t map_filter_y() { return map_y(filter_y()); }
 
   int16_t raw_x() const { return raw(VRX); }
   int16_t raw_y() const { return raw(VRY); }
